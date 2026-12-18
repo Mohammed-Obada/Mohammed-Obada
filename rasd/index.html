@@ -41,8 +41,8 @@ input[type=range]{width:140px}
 <button class="pick" id="pickBtn">اختر صور</button>
 <button class="pick" id="liveBtn" style="background:#1d4ed8">كاميرا لايف</button>
 <button class="pick" id="torchBtn" style="background:#111" hidden>فلاش: مطفي</button>
-<label>الحساسية <input type="range" id="diff" min="5" max="100" value="25"><b id="diffV">25</b></label>
-<label>أصغر حجم <input type="range" id="minA" min="1" max="400" value="4"><b id="minV">4</b></label>
+<label>الحساسية <input type="range" id="diff" min="5" max="100" value="18"><b id="diffV">18</b></label>
+<label>أصغر حجم <input type="range" id="minA" min="1" max="400" value="1"><b id="minV">1</b></label>
 <span class="nav"><button id="prev" aria-label="السابقة">›</button> <span id="pos">0/0</span> <button id="next" aria-label="التالية">‹</button></span>
 </div>
 
@@ -211,8 +211,11 @@ function analyze(isLive) {
   res.forEach((r, i) => {
     const c = r.kind === 'd' ? '#e4002b' : '#e8b400', pad = 6;
     ctx.strokeStyle = c; ctx.fillStyle = c;
-    ctx.strokeRect(r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2);
-    ctx.fillText(String(i + 1), r.x, Math.max(16, r.y - pad - 4));
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, R = Math.max(r.w, r.h) / 2 + Math.max(18, w / 45);
+    ctx.lineWidth = Math.max(4, w / 250);
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.fillText(String(i + 1), cx + R + 4, cy);
   });
 
   found = res.length;
