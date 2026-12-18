@@ -40,6 +40,7 @@ input[type=range]{width:140px}
 <input type="file" id="file" accept="image/*" multiple hidden>
 <button class="pick" id="pickBtn">اختر صور</button>
 <button class="pick" id="liveBtn" style="background:#1d4ed8">كاميرا لايف</button>
+<button class="pick" id="torchBtn" style="background:#111" hidden>فلاش: مطفي</button>
 <label>الحساسية <input type="range" id="diff" min="5" max="100" value="35"><b id="diffV">35</b></label>
 <label>أصغر حجم <input type="range" id="minA" min="1" max="400" value="15"><b id="minV">15</b></label>
 <span class="nav"><button id="prev" aria-label="السابقة">›</button> <span id="pos">0/0</span> <button id="next" aria-label="التالية">‹</button></span>
@@ -76,6 +77,19 @@ $('next').onclick = () => { if (idx < files.length - 1) { idx++; load(); } };
 $('diff').oninput = () => { $('diffV').textContent = $('diff').value; analyze(); };
 $('minA').oninput = () => { $('minV').textContent = $('minA').value; analyze(); };
 
+let torchOn = false;
+$('torchBtn').onclick = async () => {
+  if (!stream) return;
+  const track = stream.getVideoTracks()[0];
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  if (!caps.torch) { $('status').textContent = 'الفلاش مو مدعوم بهالكاميرا أو المتصفح'; $('status').style.color = 'var(--red)'; return; }
+  try {
+    torchOn = !torchOn;
+    await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+    $('torchBtn').textContent = torchOn ? 'فلاش: شغّال' : 'فلاش: مطفي';
+    $('torchBtn').style.background = torchOn ? '#e8b400' : '#111';
+  } catch (e) { torchOn = false; $('status').textContent = 'ما گدرت أشغّل الفلاش (' + e.name + ')'; $('status').style.color = 'var(--red)'; }
+};
 let stream = null, busy = false, last = 0, actx = null, lastBeep = 0, found = 0;
 function alarm(on) {
   document.body.classList.toggle('alarm', on);
@@ -92,7 +106,7 @@ function alarm(on) {
   } catch (e) {}
 }
 $('liveBtn').onclick = async () => {
-  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; alarm(false); $('liveBtn').textContent = 'كاميرا لايف'; return; }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; alarm(false); $('torchBtn').hidden = true; $('liveBtn').textContent = 'كاميرا لايف'; return; }
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     $('status').textContent = 'المتصفح ما يدعم الكاميرا هنا. افتح الرابط بـ Chrome'; $('status').style.color = 'var(--red)'; return;
@@ -109,6 +123,7 @@ $('liveBtn').onclick = async () => {
     }
   }
   const v = $('vid'); v.srcObject = stream; await v.play();
+  torchOn = false; $('torchBtn').textContent = 'فلاش: مطفي'; $('torchBtn').hidden = false;
   $('liveBtn').textContent = 'وگّف الكاميرا';
   files = [{ name: 'لايف' }];
   const tick = t => {
