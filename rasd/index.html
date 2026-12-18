@@ -42,7 +42,7 @@ input[type=range]{width:140px}
 <button class="pick" id="liveBtn" style="background:#1d4ed8">كاميرا لايف</button>
 <button class="pick" id="torchBtn" style="background:#111" hidden>فلاش: مطفي</button>
 <label>الحساسية <input type="range" id="diff" min="5" max="100" value="18"><b id="diffV">18</b></label>
-<label>أصغر حجم <input type="range" id="minA" min="1" max="400" value="1"><b id="minV">1</b></label>
+<label>أصغر حجم <input type="range" id="minA" min="1" max="400" value="3"><b id="minV">3</b></label>
 <span class="nav"><button id="prev" aria-label="السابقة">›</button> <span id="pos">0/0</span> <button id="next" aria-label="التالية">‹</button></span>
 </div>
 
@@ -177,7 +177,9 @@ function blobs(mask, w, h, minA, maxA) {
         if (q >= 0 && q < w * h && mask[q] && !seen[q] && Math.abs((q % w) - x) <= 1) { seen[q] = 1; stack.push(q); }
       }
     }
-    if (n >= minA && n <= maxA) found.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, n });
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, lim = Math.max(w, h) / 15;
+    if (n >= minA && n <= maxA && bw < lim && bh < lim && Math.max(bw, bh) / Math.min(bw, bh) < 3)
+      found.push({ x: x0, y: y0, w: bw, h: bh, n });
   }
   return found;
 }
@@ -193,7 +195,8 @@ function analyze(isLive) {
   const g = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
   const sm = boxBlur(g, w, h, 1);
-  const bg = boxBlur(sm, w, h, Math.max(15, Math.round(Math.min(w, h) / 25)));
+  const R = Math.max(5, Math.round(Math.max(w, h) / 200));
+  const bg = boxBlur(boxBlur(sm, w, h, R), w, h, R);
 
   const diff = +$('diff').value, minA = +$('minA').value, maxA = (w * h) / 20;
   const dark = new Uint8Array(w * h), bright = new Uint8Array(w * h);
@@ -206,6 +209,13 @@ function analyze(isLive) {
     ...blobs(bright, w, h, minA, maxA).map(b => ({ ...b, kind: 'b' }))
   ];
 
+  for (let i = 0; i < res.length; i++) for (let j = res.length - 1; j > i; j--) {
+    const A = res[i], B = res[j], m = 12;
+    if (A.kind === B.kind && B.x < A.x + A.w + m && A.x < B.x + B.w + m && B.y < A.y + A.h + m && A.y < B.y + B.h + m) {
+      const x = Math.min(A.x, B.x), y = Math.min(A.y, B.y);
+      A.w = Math.max(A.x + A.w, B.x + B.w) - x; A.h = Math.max(A.y + A.h, B.y + B.h) - y; A.x = x; A.y = y; res.splice(j, 1);
+    }
+  }
   ctx.lineWidth = Math.max(2, w / 400);
   ctx.font = `bold ${Math.max(14, w / 60)}px sans-serif`;
   res.forEach((r, i) => {
