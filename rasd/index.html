@@ -41,8 +41,8 @@ input[type=range]{width:140px}
 <button class="pick" id="pickBtn">اختر صور</button>
 <button class="pick" id="liveBtn" style="background:#1d4ed8">كاميرا لايف</button>
 <button class="pick" id="torchBtn" style="background:#111" hidden>فلاش: مطفي</button>
-<label>الحساسية <input type="range" id="diff" min="5" max="100" value="35"><b id="diffV">35</b></label>
-<label>أصغر حجم <input type="range" id="minA" min="1" max="400" value="15"><b id="minV">15</b></label>
+<label>الحساسية <input type="range" id="diff" min="5" max="100" value="25"><b id="diffV">25</b></label>
+<label>أصغر حجم <input type="range" id="minA" min="1" max="400" value="4"><b id="minV">4</b></label>
 <span class="nav"><button id="prev" aria-label="السابقة">›</button> <span id="pos">0/0</span> <button id="next" aria-label="التالية">‹</button></span>
 </div>
 
@@ -112,7 +112,7 @@ $('liveBtn').onclick = async () => {
     $('status').textContent = 'المتصفح ما يدعم الكاميرا هنا. افتح الرابط بـ Chrome'; $('status').style.color = 'var(--red)'; return;
   }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   } catch (e1) {
     try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
     catch (e) {
@@ -128,7 +128,7 @@ $('liveBtn').onclick = async () => {
   files = [{ name: 'لايف' }];
   const tick = t => {
     if (!stream) return;
-    if (t - last > 200 && v.videoWidth) { last = t; img = v; analyze(true); alarm(found > 0); }
+    if (t - last > 300 && v.videoWidth) { last = t; img = v; analyze(true); alarm(found > 0); }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -185,14 +185,14 @@ function blobs(mask, w, h, minA, maxA) {
 function analyze(isLive) {
   if (!img) return;
   const iw = img.videoWidth || img.width, ih = img.videoHeight || img.height;
-  const scale = Math.min(1, (isLive ? 640 : 1400) / Math.max(iw, ih));
+  const scale = Math.min(1, (isLive ? 1280 : 2000) / Math.max(iw, ih));
   const w = Math.round(iw * scale), h = Math.round(ih * scale);
   cv.width = w; cv.height = h;
   ctx.drawImage(img, 0, 0, w, h);
   const px = ctx.getImageData(0, 0, w, h).data;
   const g = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
-  const sm = boxBlur(g, w, h, 2);
+  const sm = boxBlur(g, w, h, 1);
   const bg = boxBlur(sm, w, h, Math.max(15, Math.round(Math.min(w, h) / 25)));
 
   const diff = +$('diff').value, minA = +$('minA').value, maxA = (w * h) / 20;
