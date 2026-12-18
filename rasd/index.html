@@ -94,9 +94,20 @@ function alarm(on) {
 $('liveBtn').onclick = async () => {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; alarm(false); $('liveBtn').textContent = 'كاميرا لايف'; return; }
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('status').textContent = 'المتصفح ما يدعم الكاميرا هنا. افتح الرابط بـ Chrome'; $('status').style.color = 'var(--red)'; return;
+  }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
-  } catch (e) { $('status').textContent = 'ما گدرت أفتح الكاميرا: لازم الصفحة على https وتسمح للكاميرا'; $('status').style.color = 'var(--red)'; return; }
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  } catch (e1) {
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+    catch (e) {
+      const why = e.name === 'NotAllowedError' ? 'الكاميرا مرفوضة: اسمح إلها من إعدادات Chrome'
+        : e.name === 'NotReadableError' ? 'الكاميرا مشغولة بتطبيق ثاني: سكّره وجرب'
+        : e.name === 'NotFoundError' ? 'ما لگيت كاميرا' : 'خطأ بالكاميرا';
+      $('status').textContent = why + ' (' + e.name + ')'; $('status').style.color = 'var(--red)'; stream = null; return;
+    }
+  }
   const v = $('vid'); v.srcObject = stream; await v.play();
   $('liveBtn').textContent = 'وگّف الكاميرا';
   files = [{ name: 'لايف' }];
