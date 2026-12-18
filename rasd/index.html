@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رصد: فحص الشيت</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#e4002b">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--soft:light-dark(#f1f1f1,#1b1b1b);--line:light-dark(#ddd,#333);--red:#e4002b;--ok:#0f8a3c;--yel:#e8b400}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+body.alarm .stage{outline:10px solid var(--red);outline-offset:-10px}
+body.alarm #status{background:var(--red);color:#fff!important}
+</style>
+</head>
+<body>
+<style>
+header{border-top:6px solid var(--red);padding:18px 16px 8px;max-width:1240px;margin:auto}
+h1{font-size:34px;line-height:1.05;margin:0 0 6px}
+header p{margin:0;opacity:.75}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;max-width:1240px;margin:10px auto;padding:0 16px}
+.pick{background:var(--red);color:#fff;border:0;border-radius:8px;padding:12px 20px;font:inherit;font-weight:700;cursor:pointer;min-height:44px}
+.pick:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+label{display:flex;align-items:center;gap:8px;background:var(--soft);padding:6px 12px;border-radius:8px}
+input[type=range]{width:140px}
+.nav button{min-height:44px;min-width:44px;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:8px;font:inherit;cursor:pointer}
+</style>
+<header>
+<h1>فحص الشيت: ارفع صورة وشوف العيوب</h1>
+<p>الأحمر نقطة غامقة (حشرة أو شائبة)، والأصفر نقطة فاتحة (ثقب محتمل). الصور تنفحص بجهازك وما تنرفع لأي مكان.</p>
+</header>
+<div class="bar">
+<input type="file" id="file" accept="image/*" multiple hidden>
+<button class="pick" id="pickBtn">اختر صور</button>
+<button class="pick" id="liveBtn" style="background:#1d4ed8">كاميرا لايف</button>
+<label>الحساسية <input type="range" id="diff" min="5" max="100" value="35"><b id="diffV">35</b></label>
+<label>أصغر حجم <input type="range" id="minA" min="1" max="400" value="15"><b id="minV">15</b></label>
+<span class="nav"><button id="prev" aria-label="السابقة">›</button> <span id="pos">0/0</span> <button id="next" aria-label="التالية">‹</button></span>
+</div>
+
+<style>
+#status{max-width:1240px;margin:0 auto;padding:10px 16px;font-size:22px;font-weight:700}
+main{max-width:1240px;margin:0 auto 24px;padding:0 16px;display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:14px}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{background:#000;border-radius:10px;min-height:55vh;display:grid;place-items:center;overflow:hidden}
+canvas{max-width:100%;max-height:75vh;display:block}
+.empty{color:#bbb;padding:40px;text-align:center}
+aside{background:var(--soft);border-radius:10px;padding:12px;max-height:75vh;overflow:auto}
+aside h2{font-size:17px;margin:0 0 8px}
+aside ol{margin:0;padding-inline-start:22px;font-size:14px}
+.d{color:var(--red);font-weight:600}.b{color:var(--yel);font-weight:600}
+</style>
+<div id="status">اختر صورة حتى نبدي</div>
+<main>
+<div class="stage" id="stage"><div class="empty" id="empty">صوّر الشيت والضوء من وراه، وارفع الصورة هنا</div><video id="vid" playsinline muted hidden></video><canvas id="cv" hidden></canvas></div>
+<aside><h2>العيوب</h2><ol id="list"></ol></aside>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
+let files = [], idx = 0, img = null;
+
+$('pickBtn').onclick = () => $('file').click();
+$('file').onchange = e => { files = [...e.target.files]; idx = 0; load(); };
+$('prev').onclick = () => { if (idx > 0) { idx--; load(); } };
+$('next').onclick = () => { if (idx < files.length - 1) { idx++; load(); } };
+$('diff').oninput = () => { $('diffV').textContent = $('diff').value; analyze(); };
+$('minA').oninput = () => { $('minV').textContent = $('minA').value; analyze(); };
+
+let stream = null, busy = false, last = 0, actx = null, lastBeep = 0, found = 0;
+function alarm(on) {
+  document.body.classList.toggle('alarm', on);
+  if (!on) return;
+  const now = Date.now();
+  if (now - lastBeep < 700) return;
+  lastBeep = now;
+  try { navigator.vibrate && navigator.vibrate(200); } catch (e) {}
+  try {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = 1200; g.gain.value = 0.3;
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + 0.15);
+  } catch (e) {}
+}
+$('liveBtn').onclick = async () => {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; alarm(false); $('liveBtn').textContent = 'كاميرا لايف'; return; }
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+  } catch (e) { $('status').textContent = 'ما گدرت أفتح الكاميرا: لازم الصفحة على https وتسمح للكاميرا'; $('status').style.color = 'var(--red)'; return; }
+  const v = $('vid'); v.srcObject = stream; await v.play();
+  $('liveBtn').textContent = 'وگّف الكاميرا';
+  files = [{ name: 'لايف' }];
+  const tick = t => {
+    if (!stream) return;
+    if (t - last > 200 && v.videoWidth) { last = t; img = v; analyze(true); alarm(found > 0); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+};
+
+function load() {
+  if (!files.length) return;
+  $('pos').textContent = (idx + 1) + '/' + files.length;
+  const url = URL.createObjectURL(files[idx]);
+  const im = new Image();
+  im.onload = () => { img = im; URL.revokeObjectURL(url); analyze(); };
+  im.src = url;
+}
+
+function boxBlur(src, w, h, r) {
+  const I = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += src[y * w + x];
+      I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      const s = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
+      out[y * w + x] = s / ((x1 - x0) * (y1 - y0));
+    }
+  }
+  return out;
+}
+
+function blobs(mask, w, h, minA, maxA) {
+  const seen = new Uint8Array(w * h), found = [], stack = [];
+  for (let i = 0; i < w * h; i++) {
+    if (!mask[i] || seen[i]) continue;
+    let n = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
+    stack.push(i); seen[i] = 1;
+    while (stack.length) {
+      const p = stack.pop(), x = p % w, y = (p / w) | 0;
+      n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const q of [p - 1, p + 1, p - w, p + w]) {
+        if (q >= 0 && q < w * h && mask[q] && !seen[q] && Math.abs((q % w) - x) <= 1) { seen[q] = 1; stack.push(q); }
+      }
+    }
+    if (n >= minA && n <= maxA) found.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, n });
+  }
+  return found;
+}
+
+function analyze(isLive) {
+  if (!img) return;
+  const iw = img.videoWidth || img.width, ih = img.videoHeight || img.height;
+  const scale = Math.min(1, (isLive ? 640 : 1400) / Math.max(iw, ih));
+  const w = Math.round(iw * scale), h = Math.round(ih * scale);
+  cv.width = w; cv.height = h;
+  ctx.drawImage(img, 0, 0, w, h);
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+  const sm = boxBlur(g, w, h, 2);
+  const bg = boxBlur(sm, w, h, Math.max(15, Math.round(Math.min(w, h) / 25)));
+
+  const diff = +$('diff').value, minA = +$('minA').value, maxA = (w * h) / 20;
+  const dark = new Uint8Array(w * h), bright = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const d = bg[i] - sm[i];
+    if (d > diff) dark[i] = 1; else if (-d > diff) bright[i] = 1;
+  }
+  const res = [
+    ...blobs(dark, w, h, minA, maxA).map(b => ({ ...b, kind: 'd' })),
+    ...blobs(bright, w, h, minA, maxA).map(b => ({ ...b, kind: 'b' }))
+  ];
+
+  ctx.lineWidth = Math.max(2, w / 400);
+  ctx.font = `bold ${Math.max(14, w / 60)}px sans-serif`;
+  res.forEach((r, i) => {
+    const c = r.kind === 'd' ? '#e4002b' : '#e8b400', pad = 6;
+    ctx.strokeStyle = c; ctx.fillStyle = c;
+    ctx.strokeRect(r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2);
+    ctx.fillText(String(i + 1), r.x, Math.max(16, r.y - pad - 4));
+  });
+
+  found = res.length;
+  $('empty').hidden = true; cv.hidden = false;
+  const name = files[idx].name;
+  $('status').textContent = res.length ? `${name}: لگينا ${res.length} عيب` : `${name}: سليم، ماكو عيوب`;
+  $('status').style.color = res.length ? 'var(--red)' : 'var(--ok)';
+  const list = $('list');
+  list.textContent = '';
+  res.forEach(r => {
+    const li = document.createElement('li');
+    li.className = r.kind;
+    li.textContent = `${r.kind === 'd' ? 'نقطة غامقة' : 'ثقب محتمل'}: ${r.w}×${r.h} بكسل`;
+    list.appendChild(li);
+  });
+}
+}
+</script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script>
+</body>
+</html>
